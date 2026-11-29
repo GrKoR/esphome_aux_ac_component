@@ -1,0 +1,30 @@
+# Run with ESPHome 2026.8.1: esphome run test/uart_sequence.yaml
+esphome:
+  name: aux-uart-test
+  includes:
+    - uart_sequence.h
+  platformio_options:
+    build_flags: [-UNDEBUG]
+  on_boot:
+    priority: -100
+    then:
+      - lambda: aux_ac_test::run(*id(ac_test));
+
+host:
+logger:
+  level: WARN
+uart:
+  id: bus
+  port: /dev/null
+  baud_rate: 4800
+  parity: EVEN
+external_components:
+  - source:
+      type: local
+      path: ../components
+climate:
+  - platform: aux_ac
+    id: ac_test
+    name: Test AC
+    uart_id: bus
+    supported_modes: [COOL]
