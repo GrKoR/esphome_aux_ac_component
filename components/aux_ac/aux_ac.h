@@ -882,6 +882,7 @@ namespace esphome
             // входящий и исходящий пакеты
             packet_t _inPacket;
             packet_t _outPacket;
+            packet_t _pingReply; // A ping can arrive while a sequence packet is waiting to be sent.
 
             // пакет для тестирования всякой фигни
             packet_t _outTestPacket;
@@ -1167,11 +1168,11 @@ namespace esphome
             }
 
             // очистка исходящего пакета
-            void _clearOutPacket()
+            void _clearOutPacket(packet_t &packet)
             {
-                _clearPacket(&_outPacket);
-                _outPacket.header->start_byte = AC_PACKET_START_BYTE; // для исходящего сразу ставим стартовый байт
-                _outPacket.header->wifi = AC_PACKET_ANSWER;           // для исходящего пакета сразу ставим признак ответа
+                _clearPacket(&packet);
+                packet.header->start_byte = AC_PACKET_START_BYTE; // для исходящего сразу ставим стартовый байт
+                packet.header->wifi = AC_PACKET_ANSWER;           // для исходящего пакета сразу ставим признак ответа
             }
 
             // копирует пакет из одной структуры в другую с корректным переносом указателей на заголовки и т.п.
@@ -1240,7 +1241,7 @@ namespace esphome
                     // вначале думал, что сейчас отправка пакетов тут не нужна, т.к. состояние ACSM_SENDING_PACKET устанавливается сразу в парсере пакетов
                     // но потом понял, что у нас пакеты уходят не только когда надо отвечать, но и мы можем быть инициаторами
                     // поэтому вызов отправки тут пригодится
-                    if (_outPacket.msec > 0)
+                    if (_outPacket.bytesLoaded > 0)
                         _setStateMachineState(ACSM_SENDING_PACKET);
                     // больше дел нет - выходим
                     return;
@@ -1351,6 +1352,7 @@ namespace esphome
                     return;
                 }
 
+                bool passToSequence = true;
                 bool stateChangedFlag = false; // флаг, показывающий, изменилось ли состояние кондиционера
                 uint8_t stateByte = 0;         // переменная для временного сохранения текущих параметров сплита для проверки их изменения
                 float stateFloat = 0.0;        // переменная для временного сохранения текущих параметров сплита для проверки их изменения
@@ -1379,23 +1381,23 @@ namespace esphome
                     _has_connection = true;
 
                     // надо отправлять ответ на пинг
-                    _clearOutPacket();
-                    _outPacket.msec = millis();
-                    _outPacket.header->packet_type = AC_PTYPE_PING;
-                    _outPacket.header->ping_answer_01 = 0x01; // магия, детали тут: https://github.com/GrKoR/AUX_HVAC_Protocol#packet_type_ping
-                    _outPacket.header->body_length = 8;
-                    _outPacket.body = &(_outPacket.data[AC_HEADER_SIZE]);
+                    _clearOutPacket(_pingReply);
+                    _pingReply.msec = millis();
+                    _pingReply.header->packet_type = AC_PTYPE_PING;
+                    _pingReply.header->ping_answer_01 = 0x01; // магия, детали тут: https://github.com/GrKoR/AUX_HVAC_Protocol#packet_type_ping
+                    _pingReply.header->body_length = 8;
+                    _pingReply.body = &(_pingReply.data[AC_HEADER_SIZE]);
 
                     // заполняем тело пакета
                     packet_ping_answer_body_t *ping_body;
-                    ping_body = (packet_ping_answer_body_t *)(_outPacket.body);
+                    ping_body = (packet_ping_answer_body_t *)(_pingReply.body);
                     ping_body->byte_1C = 0x1C;
                     ping_body->byte_27 = 0x27;
 
                     // расчет контрольной суммы и прописывание её в пакет
-                    _outPacket.crc = (packet_crc_t *)&(_outPacket.data[AC_HEADER_SIZE + _outPacket.header->body_length]);
-                    _setCRC16(&_outPacket);
-                    _outPacket.bytesLoaded = AC_HEADER_SIZE + _outPacket.header->body_length + 2;
+                    _pingReply.crc = (packet_crc_t *)&(_pingReply.data[AC_HEADER_SIZE + _pingReply.header->body_length]);
+                    _setCRC16(&_pingReply);
+                    _pingReply.bytesLoaded = AC_HEADER_SIZE + _pingReply.header->body_length + 2;
 
                     _debugMsg(F("Parser: generated ping answer. Waiting for sending."), ESPHOME_LOG_LEVEL_VERBOSE, __LINE__);
 
@@ -1524,9 +1526,12 @@ namespace esphome
                         break;
                     }
 
-                    case AC_CMD_STATUS_BIG: // большой пакет статуса кондиционера
                     case AC_CMD_STATUS_PERIODIC:
-                    { // раз в 10 минут рассылается сплитом, структура аналогична большому пакету статуса
+                        // Publish unsolicited telemetry while the sequence keeps waiting for its reply.
+                        passToSequence = false;
+                        [[fallthrough]];
+                    case AC_CMD_STATUS_BIG:
+                    { // большой или периодический пакет статуса кондиционера
                         // TODO: вроде как AC_CMD_STATUS_PERIODIC могут быть и с другими кодами; пока что другие будут игнорироваться; если это будет критично, надо будет поправить
                         _debugMsg(F("Parser: status packet type = big or periodic"), ESPHOME_LOG_LEVEL_VERBOSE, __LINE__);
                         stateChangedFlag = false;
@@ -1616,7 +1621,7 @@ namespace esphome
                 }
 
                 // если есть последовательность команд, то надо отработать проверку последовательности
-                if (hasSequence())
+                if (passToSequence)
                     _doSequence();
 
                 // после разбора входящего пакета его надо очистить
@@ -1626,8 +1631,9 @@ namespace esphome
             // состояние конечного автомата: ACSM_SENDING_PACKET
             void _doSendingPacketState()
             {
+                packet_t &packet = _pingReply.bytesLoaded ? _pingReply : _outPacket;
                 // если нет исходящего пакета, то выходим
-                if ((_outPacket.msec == 0) || (_outPacket.crc == nullptr) || (_outPacket.bytesLoaded == 0))
+                if ((packet.crc == nullptr) || (packet.bytesLoaded == 0))
                 {
                     _debugMsg(F("Sender: no packet to send."), ESPHOME_LOG_LEVEL_VERBOSE, __LINE__);
                     _setStateMachineState(ACSM_IDLE);
@@ -1636,12 +1642,12 @@ namespace esphome
 
                 _debugMsg(F("Sender: sending packet."), ESPHOME_LOG_LEVEL_VERBOSE, __LINE__);
 
-                _ac_serial->write_array(_outPacket.data, _outPacket.bytesLoaded);
+                _ac_serial->write_array(packet.data, packet.bytesLoaded);
                 _ac_serial->flush();
 
-                _debugPrintPacket(&_outPacket, ESPHOME_LOG_LEVEL_DEBUG, __LINE__);
-                _debugMsg(F("Sender: %u bytes sent (%u ms)."), ESPHOME_LOG_LEVEL_VERBOSE, __LINE__, _outPacket.bytesLoaded, millis() - _outPacket.msec);
-                _clearOutPacket();
+                _debugPrintPacket(&packet, ESPHOME_LOG_LEVEL_DEBUG, __LINE__);
+                _debugMsg(F("Sender: %u bytes sent (%u ms)."), ESPHOME_LOG_LEVEL_VERBOSE, __LINE__, packet.bytesLoaded, millis() - packet.msec);
+                _clearOutPacket(packet);
 
                 _setStateMachineState(ACSM_IDLE);
             };
@@ -2362,7 +2368,8 @@ namespace esphome
             {
                 _dataMillis = millis();
                 _clearInPacket();
-                _clearOutPacket();
+                _clearOutPacket(_outPacket);
+                _clearOutPacket(_pingReply);
                 _clearPacket(&_outTestPacket);
                 _clearPacket(&_last_raw_data.last_big_info_packet);
                 _clearPacket(&_last_raw_data.last_small_info_packet);
