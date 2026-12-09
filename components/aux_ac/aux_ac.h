@@ -2470,8 +2470,8 @@ namespace esphome
                 bool mute_enabled = false;
                 bool turbo_enabled = false;
                 for (const char* mode : _supported_custom_fan_modes) {
-                    if (strcmp(mode, Constants::MUTE) == 0) mute_enabled = true;
-                    if (strcmp(mode, Constants::TURBO) == 0) turbo_enabled = true;
+                    if (strcmp(mode, this->_custom_fan_name_mute.c_str()) == 0) mute_enabled = true;
+                    if (strcmp(mode, this->_custom_fan_name_turbo.c_str()) == 0) turbo_enabled = true;
                 }
 
                 // Return default percentage based on enabled modes
@@ -2721,12 +2721,12 @@ namespace esphome
                 switch (_current_ac_state.fanTurbo)
                 {
                 case AC_FANTURBO_ON:
-                    this->set_custom_fan_mode_(Constants::TURBO);
+                    this->set_custom_fan_mode_(this->_custom_fan_name_turbo.c_str());
                     break;
 
                 case AC_FANTURBO_OFF:
                 default:
-                    if (this->has_custom_fan_mode() && (this->get_custom_fan_mode() == Constants::TURBO))
+                    if (this->has_custom_fan_mode() && (this->get_custom_fan_mode() == this->_custom_fan_name_turbo))
                         this->clear_custom_fan_mode_();
                     break;
                 }
@@ -2739,12 +2739,12 @@ namespace esphome
                 switch (_current_ac_state.fanMute)
                 {
                 case AC_FANMUTE_ON:
-                    this->set_custom_fan_mode_(Constants::MUTE);
+                    this->set_custom_fan_mode_(this->_custom_fan_name_mute.c_str());
                     break;
 
                 case AC_FANMUTE_OFF:
                 default:
-                    if (this->has_custom_fan_mode() && (this->get_custom_fan_mode() == Constants::MUTE))
+                    if (this->has_custom_fan_mode() && (this->get_custom_fan_mode() == this->_custom_fan_name_mute))
                         this->clear_custom_fan_mode_();
                     break;
                 }
@@ -2757,11 +2757,11 @@ namespace esphome
                 if (_current_ac_state.health == AC_HEALTH_ON &&
                     _current_ac_state.power == AC_POWER_ON)
                 {
-                    this->set_custom_preset_(Constants::HEALTH);
+                    this->set_custom_preset_(this->_custom_preset_name_health.c_str());
                 }
                 // AC_HEALTH_OFF
                 // только в том случае, если до этого пресет был установлен
-                else if (this->has_custom_preset() && (this->get_custom_preset() == Constants::HEALTH))
+                else if (this->has_custom_preset() && (this->get_custom_preset() == this->_custom_preset_name_health))
                 {
                     this->clear_custom_preset_();
                 }
@@ -2792,11 +2792,11 @@ namespace esphome
                 if (_current_ac_state.clean == AC_CLEAN_ON &&
                     _current_ac_state.power == AC_POWER_OFF)
                 {
-                    this->set_custom_preset_(Constants::CLEAN);
+                    this->set_custom_preset_(this->_custom_preset_name_clean.c_str());
                 }
                 // AC_CLEAN_OFF
                 // только в том случае, если до этого пресет был установлен
-                else if (this->has_custom_preset() && (this->get_custom_preset() == Constants::CLEAN))
+                else if (this->has_custom_preset() && (this->get_custom_preset() == this->_custom_preset_name_clean))
                 {
                     this->clear_custom_preset_();
                 }
@@ -2822,12 +2822,12 @@ namespace esphome
                 switch (_current_ac_state.mildew)
                 {
                 case AC_MILDEW_ON:
-                    this->set_custom_preset_(Constants::ANTIFUNGUS);
+                    this->set_custom_preset_(this->_custom_preset_name_antifungus.c_str());
                     break;
 
                 case AC_MILDEW_OFF:
                 default:
-                    if (this->has_custom_preset() && (this->get_custom_preset() == Constants::ANTIFUNGUS))
+                    if (this->has_custom_preset() && (this->get_custom_preset() == this->_custom_preset_name_antifungus))
                         this->clear_custom_preset_();
                 }
 
@@ -3113,7 +3113,7 @@ namespace esphome
                 else if (call.has_custom_fan_mode())
                 {
                     auto custom_fan_mode = call.get_custom_fan_mode();
-                    if (custom_fan_mode == Constants::TURBO)
+                    if (custom_fan_mode == this->_custom_fan_name_turbo)
                     {
                         // TURBO fan mode is suitable in COOL and HEAT modes.
                         // Other modes don't accept TURBO fan mode.
@@ -3122,7 +3122,7 @@ namespace esphome
                         cmd.fanMute = AC_FANMUTE_OFF;
                         this->set_custom_fan_mode_(custom_fan_mode);
                     }
-                    else if (custom_fan_mode == Constants::MUTE)
+                    else if (custom_fan_mode == this->_custom_fan_name_mute)
                     {
                         // MUTE fan mode is suitable in FAN mode only for Rovex air conditioner.
                         // In COOL mode AC receives command without any changes.
@@ -3186,7 +3186,7 @@ namespace esphome
                 else if (call.has_custom_preset())
                 {
                     auto custom_preset = call.get_custom_preset();
-                    if (custom_preset == Constants::CLEAN)
+                    if (custom_preset == this->_custom_preset_name_clean)
                     {
                         // режим очистки кондиционера, включается (или должен включаться) при AC_POWER_OFF
                         if (cmd.power == AC_POWER_OFF or _current_ac_state.power == AC_POWER_OFF)
@@ -3194,14 +3194,14 @@ namespace esphome
                             hasCommand = true;
                             cmd.clean = AC_CLEAN_ON;
                             cmd.mildew = AC_MILDEW_OFF;
-                            this->set_custom_preset_(Constants::CLEAN);
+                            this->set_custom_preset_(this->_custom_preset_name_clean.c_str());
                         }
                         else
                         {
                             _debugMsg(F("CLEAN preset is suitable in POWER_OFF mode only."), ESPHOME_LOG_LEVEL_WARN, __LINE__);
                         }
                     }
-                    else if (custom_preset == Constants::HEALTH)
+                    else if (custom_preset == this->_custom_preset_name_health)
                     {
                         if (cmd.power == AC_POWER_ON ||
                             _current_ac_state.power == AC_POWER_ON)
@@ -3226,14 +3226,14 @@ namespace esphome
                             {
                                 cmd.fanSpeed = AC_FANSPEED_MEDIUM; // зависимость от health
                             }
-                            this->set_custom_preset_(Constants::HEALTH);
+                            this->set_custom_preset_(this->_custom_preset_name_health.c_str());
                         }
                         else
                         {
                             _debugMsg(F("HEALTH preset is suitable in POWER_ON mode only."), ESPHOME_LOG_LEVEL_WARN, __LINE__);
                         }
                     }
-                    else if (custom_preset == Constants::ANTIFUNGUS)
+                    else if (custom_preset == this->_custom_preset_name_antifungus)
                     {
                         // включение-выключение функции "Антиплесень".
                         // По факту: после выключения сплита он оставляет минут на 5 открытые жалюзи и глушит вентилятор.
@@ -3249,7 +3249,7 @@ namespace esphome
                         cmd.clean = AC_CLEAN_OFF; // для логики пресетов
 
                         hasCommand = true;
-                        this->set_custom_preset_(Constants::ANTIFUNGUS);
+                        this->set_custom_preset_(this->_custom_preset_name_antifungus.c_str());
                     }
                 }
 
@@ -3873,6 +3873,38 @@ namespace esphome
             void set_supported_presets(ClimatePresetMask presets) { this->_supported_presets = presets; }
             void set_custom_presets(std::initializer_list<const char *> presets) { this->_supported_custom_presets = presets; }
             void set_custom_fan_modes(std::initializer_list<const char *> modes) { this->_supported_custom_fan_modes = modes; }
+
+            // Настраиваемые имена пресетов и специальных скоростей вентилятора (локализация).
+            // Ключ - идентификатор возможности (CLEAN/HEALTH/ANTIFUNGUS/MUTE/TURBO),
+            // значение - произвольная строка, отображаемая в интерфейсе (Home Assistant).
+            // По умолчанию используются Constants::.
+            std::string _custom_preset_name_clean = Constants::CLEAN;
+            std::string _custom_preset_name_health = Constants::HEALTH;
+            std::string _custom_preset_name_antifungus = Constants::ANTIFUNGUS;
+            std::string _custom_fan_name_mute = Constants::MUTE;
+            std::string _custom_fan_name_turbo = Constants::TURBO;
+
+            void set_custom_preset_name(std::string capability, std::string name)
+            {
+                if (capability == "CLEAN")
+                    this->_custom_preset_name_clean = name;
+                else if (capability == "HEALTH")
+                    this->_custom_preset_name_health = name;
+                else if (capability == "ANTIFUNGUS")
+                    this->_custom_preset_name_antifungus = name;
+                else
+                    _debugMsg(F("Unknown preset capability: %s"), ESPHOME_LOG_LEVEL_WARN, __LINE__, capability.c_str());
+            }
+
+            void set_custom_fan_mode_name(std::string capability, std::string name)
+            {
+                if (capability == "MUTE")
+                    this->_custom_fan_name_mute = name;
+                else if (capability == "TURBO")
+                    this->_custom_fan_name_turbo = name;
+                else
+                    _debugMsg(F("Unknown fan mode capability: %s"), ESPHOME_LOG_LEVEL_WARN, __LINE__, capability.c_str());
+            }
 
 #if defined(PRESETS_SAVING)
             void set_store_settings(bool store_settings) { this->_store_settings = store_settings; }
