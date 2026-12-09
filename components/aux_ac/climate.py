@@ -189,6 +189,21 @@ CUSTOM_PRESETS = {
 }
 validate_custom_presets = cv.enum(CUSTOM_PRESETS, upper=True)
 
+# Настраиваемые отображаемые имена пресетов/скоростей (локализация)
+validate_preset_names = cv.Schema(
+    {
+        cv.Optional("CLEAN"): cv.string,
+        cv.Optional("HEALTH"): cv.string,
+        cv.Optional("ANTIFUNGUS"): cv.string,
+    }
+)
+validate_fan_mode_names = cv.Schema(
+    {
+        cv.Optional("MUTE"): cv.string,
+        cv.Optional("TURBO"): cv.string,
+    }
+)
+
 
 def validate_raw_data(value):
     if isinstance(value, list):
@@ -353,6 +368,8 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_CUSTOM_FAN_MODES): cv.ensure_list(
                 validate_custom_fan_modes
             ),
+            cv.Optional("custom_preset_names"): validate_preset_names,
+            cv.Optional("custom_fan_mode_names"): validate_fan_mode_names,
         }
     )
     .extend(uart.UART_DEVICE_SCHEMA)
@@ -474,9 +491,19 @@ async def to_code(config):
     if CONF_SUPPORTED_PRESETS in config:
         cg.add(var.set_supported_presets(config[CONF_SUPPORTED_PRESETS]))
     if CONF_CUSTOM_PRESETS in config:
-        cg.add(var.set_custom_presets(config[CONF_CUSTOM_PRESETS]))
+        preset_names = config.get("custom_preset_names", {})
+        presets = [preset_names.get(preset, preset) for preset in config[CONF_CUSTOM_PRESETS]]
+        cg.add(var.set_custom_presets(presets))
     if CONF_CUSTOM_FAN_MODES in config:
-        cg.add(var.set_custom_fan_modes(config[CONF_CUSTOM_FAN_MODES]))
+        fan_names = config.get("custom_fan_mode_names", {})
+        fan_modes = [fan_names.get(mode, mode) for mode in config[CONF_CUSTOM_FAN_MODES]]
+        cg.add(var.set_custom_fan_modes(fan_modes))
+    if "custom_preset_names" in config:
+        for capability, name in config["custom_preset_names"].items():
+            cg.add(var.set_custom_preset_name(capability, name))
+    if "custom_fan_mode_names" in config:
+        for capability, name in config["custom_fan_mode_names"].items():
+            cg.add(var.set_custom_fan_mode_name(capability, name))
 
 
 DISPLAY_ACTION_SCHEMA = maybe_simple_id(
